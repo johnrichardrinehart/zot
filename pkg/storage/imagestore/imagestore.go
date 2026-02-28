@@ -2125,13 +2125,7 @@ func (is *ImageStore) dedupeBlobs(ctx context.Context, digest godigest.Digest, d
 func (is *ImageStore) restoreDedupedBlobs(ctx context.Context, digest godigest.Digest, duplicateBlobs []string) error {
 	is.log.Info().Str("digest", digest.String()).Str("component", "dedupe").Msg("restoring deduped blobs for digest")
 
-	// first we need to find the original blob, either in cache or by checking each blob size
-	originalBlob, err := is.getOriginalBlob(digest, duplicateBlobs)
-	if err != nil {
-		is.log.Error().Err(err).Str("component", "dedupe").Msg("failed to find original blob")
-
-		return zerr.ErrDedupeRebuild
-	}
+	var originalBlob string
 
 	for _, blobPath := range duplicateBlobs {
 		if zcommon.IsContextDone(ctx) {
@@ -2147,6 +2141,16 @@ func (is *ImageStore) restoreDedupedBlobs(ctx context.Context, digest godigest.D
 
 		// if we find a deduped blob, then copy original blob content to deduped one
 		if binfo.Size() == 0 {
+			// lazily find the original blob only when we actually need it
+			if originalBlob == "" {
+				originalBlob, err = is.getOriginalBlob(digest, duplicateBlobs)
+				if err != nil {
+					is.log.Error().Err(err).Str("component", "dedupe").Msg("failed to find original blob")
+
+					return zerr.ErrDedupeRebuild
+				}
+			}
+
 			// move content from original blob to deduped one
 			buf, err := is.storeDriver.ReadFile(originalBlob)
 			if err != nil {
